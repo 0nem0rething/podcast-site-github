@@ -1,5 +1,15 @@
 [
   {
+    "id": "ep2-can-claude-save-us-from-the-clay-apps",
+    "number": 2,
+    "title": "Can Claude save us from the clay apps?",
+    "date": "2026-11-28",
+    "description": "In the second episode, we discuss if a vibe-coded version of the Adobe Suite is a good replacement for the real thing, and if it is ready for the workplace.",
+    "duration": 1389,
+    "coverPath": "covers/can-claude-save-us-from-the-clay-apps-2.jpg",
+    "audioUrl": "audio/002-can-claude-save-us-from-the-clay-apps.mp3"
+  },
+  {
     "id": "ep1-don-t-use-the-clay-apps",
     "number": 1,
     "title": "Don't use the clay apps.",
