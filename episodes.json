@@ -1,5 +1,15 @@
 [
   {
+    "id": "ep3-would-you-be-scared-if-your-entire-life",
+    "number": 3,
+    "title": "Would you be scared if your entire life was available for anyone to view?",
+    "date": "2026-12-07",
+    "description": "In this episode, we talk about the Gallery of Babel, and how your wedding photos, funeral photos, and how you die is all publicly available for anyone to view. If you can find it.",
+    "duration": 1248,
+    "coverPath": "covers/would-you-be-scared-if-your-entire-life-3.jpg",
+    "audioUrl": "audio/003-would-you-be-scared-if-your-entire-life-was-available-for-an.mp3"
+  },
+  {
     "id": "ep2-can-claude-save-us-from-the-clay-apps",
     "number": 2,
     "title": "Can Claude save us from the clay apps?",
