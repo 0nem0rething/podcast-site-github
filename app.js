@@ -260,7 +260,7 @@
   function loadEpisode(ep, autoplay) {
     if (!ep) return;
     const changed = !current || current.id !== ep.id;
-    if (changed) saveProgress();
+    if (changed) { saveProgress(); statTick(); statSend(false); statReset(); }
     current = ep;
     if (changed) {
       audio.src = audioSrc(ep);          // same <audio> element, only the source changes
@@ -449,6 +449,7 @@
     });
     audio.addEventListener('ended', () => {
       if (current) {
+        statSend(true); statReset();
         store.set('pc:pos:' + current.id, 0);
         if (items[current.id]) setProgress(items[current.id], 0, 1);
       }
@@ -485,6 +486,147 @@
     const span = el('span'); span.innerHTML = svg; t.appendChild(span);
   }
 
+  /* ---------- backend: listening stats + new episode notifications ----------
+     Both talk to the Worker named in site.json "backend.url". With no URL set, none of this runs. */
+  const backend = () => { const b = site && site.backend; return b && typeof b.url === 'string' ? b.url.trim().replace(/\/+$/, '') : ''; };
+  const vapidKey = () => { const b = site && site.backend; return (b && b.vapidPublicKey) || ''; };
+  const swOk = 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost');
+  function uid() { try { return crypto.randomUUID(); } catch (e) { return Date.now().toString(36) + Math.random().toString(36).slice(2, 12); } }
+  function postBackend(path, obj) {
+    const url = backend() + path, body = JSON.stringify(obj);
+    try { if (navigator.sendBeacon && navigator.sendBeacon(url, new Blob([body], { type: 'text/plain;charset=UTF-8' }))) return; } catch (e) { /* fall through */ }
+    try { fetch(url, { method: 'POST', body, headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, keepalive: true, credentials: 'omit' }).catch(() => {}); } catch (e) { /* ignore */ }
+  }
+
+  /* Listening stats: anonymous random id, no cookies, no IP or user-agent stored, and nothing is sent
+     if the browser says Do Not Track / Global Privacy Control. Set backend.stats to false to turn off. */
+  const DNT = navigator.doNotTrack === '1' || window.doNotTrack === '1' || navigator.globalPrivacyControl === true;
+  const visitId = uid();
+  const stat = { begun: false, pendingStart: false, sec: 0, lastT: -1 };
+  function statsOn() { return !PREVIEW && !DNT && !!backend() && !(site.backend && site.backend.stats === false); }
+  function listenerId() { let id = store.get('pc:lid'); if (!id) { id = uid(); store.set('pc:lid', id); } return id; }
+  function statReset() { stat.begun = false; stat.pendingStart = false; stat.sec = 0; stat.lastT = -1; }
+  function statSend(done) {
+    if (!current || !statsOn()) return;
+    if (!stat.pendingStart && stat.sec < 1 && !done) return;
+    const d = isFinite(audio.duration) ? audio.duration : parseDuration(current.duration);
+    postBackend('/e', {
+      lid: listenerId(), sid: visitId, ep: current.id, sec: Math.round(stat.sec * 10) / 10,
+      start: stat.pendingStart ? 1 : 0, done: done ? 1 : 0,
+      pos: Math.floor(audio.currentTime || 0), dur: Math.floor(d || 0), app: isStandalone() ? 1 : 0
+    });
+    stat.sec = 0; stat.pendingStart = false;
+  }
+  function statTick() {
+    if (!current || audio.paused) { stat.lastT = -1; return; }
+    const t = audio.currentTime;
+    if (stat.lastT >= 0) { const d = t - stat.lastT; if (d > 0 && d < 3) stat.sec += d; }   // jumps from seeking don't count as listening
+    stat.lastT = t;
+    if (stat.sec >= 30) statSend(false);
+  }
+  function wireStats() {
+    audio.addEventListener('playing', () => {
+      if (!stat.begun) { stat.begun = true; stat.pendingStart = true; statSend(false); }
+      stat.lastT = audio.currentTime;
+    });
+    audio.addEventListener('timeupdate', statTick);
+    audio.addEventListener('pause', () => { statTick(); statSend(false); stat.lastT = -1; });
+    audio.addEventListener('seeking', () => { stat.lastT = -1; });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { statTick(); statSend(false); } });
+    window.addEventListener('pagehide', () => { statTick(); statSend(false); });
+  }
+
+  /* New episode notifications: opt-in, can be turned off again with the same bell button. */
+  const nui = { btn: $('#notify-toggle') || document.createElement('button'), note: $('#notify-note') || document.createElement('p') };   // detached stand-ins if an older index.html lacks them
+  let notifyOn = false, noteTimer = 0;
+  function showNote(msg, sticky) {
+    clearTimeout(noteTimer);
+    nui.note.textContent = msg; nui.note.hidden = !msg;
+    if (msg && !sticky) noteTimer = setTimeout(() => { nui.note.hidden = true; }, 9000);
+  }
+  const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  function notifyAvailable() {
+    if (!site || !sec('notifications') || !backend() || !vapidKey()) return false;
+    if (PREVIEW) return true;
+    if (!swOk) return false;
+    return pushSupported() || (isIOS() && !isStandalone());   // iPhone Safari only gets push once the site is on the Home Screen
+  }
+  function renderNotify() {
+    const b = nui.btn;
+    b.hidden = !notifyAvailable();
+    b.setAttribute('aria-pressed', String(notifyOn));
+    const label = notifyOn ? 'New episode notifications are on. Tap to turn them off.' : 'Turn on new episode notifications';
+    b.setAttribute('aria-label', label); b.title = label;
+  }
+  function keyBytes(s) {
+    s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '=';
+    const bin = atob(s), out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  const getSub = () => navigator.serviceWorker.ready.then((r) => r.pushManager.getSubscription()).catch(() => null);
+  function sendSub(sub) {
+    const j = sub.toJSON();
+    return fetch(backend() + '/subscribe', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ endpoint: j.endpoint, keys: j.keys }) })
+      .then((r) => { if (!r.ok) throw new Error('subscribe ' + r.status); });
+  }
+  async function enableNotify() {
+    if (Notification.permission === 'denied') { showNote('Notifications are blocked for this site. Allow them in your browser or phone settings, then tap the bell again.', true); return; }
+    // Ask for permission first, straight from the tap (iPhone requires it to happen in the gesture).
+    const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+    if (perm !== 'granted') { showNote('Notifications were not allowed, so nothing was turned on.'); return; }
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(vapidKey()) });
+    try { await sendSub(sub); }
+    catch (e) { await sub.unsubscribe().catch(() => {}); showNote('Could not reach the notification service. Please try again in a moment.'); return; }
+    store.set('pc:notify', '1');
+    notifyOn = true; renderNotify();
+    showNote('Notifications are on. You will get one when a new episode comes out. Tap the bell again to turn them off.');
+  }
+  async function disableNotify() {
+    const sub = await getSub();
+    store.set('pc:notify', '0');
+    notifyOn = false; renderNotify();
+    if (sub) {
+      const endpoint = sub.endpoint;
+      await sub.unsubscribe().catch(() => {});
+      try { fetch(backend() + '/unsubscribe', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ endpoint }), keepalive: true }).catch(() => {}); } catch (e) { /* ignore */ }
+    }
+    showNote('Notifications are off. Tap the bell to turn them back on.');
+  }
+  async function toggleNotify() {
+    if (PREVIEW) { showNote('Notifications work on the live site, not in this preview.'); return; }
+    if (!pushSupported()) {
+      showNote(isIOS() && !isStandalone()
+        ? 'To get notifications on iPhone or iPad: tap Share, then Add to Home Screen, open the podcast from your Home Screen, then tap the bell again.'
+        : 'This browser does not support notifications.', true);
+      return;
+    }
+    nui.btn.disabled = true;
+    try { if (notifyOn) await disableNotify(); else await enableNotify(); }
+    catch (e) { showNote('Could not change notifications. Please try again.'); }
+    finally { nui.btn.disabled = false; }
+  }
+  async function initNotify() {
+    if (!swOk || !pushSupported() || !notifyAvailable()) { renderNotify(); return; }
+    let sub = Notification.permission === 'granted' ? await getSub() : null;
+    if (!sub && store.get('pc:notify') === '1' && Notification.permission === 'granted') {
+      // The browser dropped the subscription (it can expire): quietly renew it.
+      try { const reg = await navigator.serviceWorker.ready; sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(vapidKey()) }); } catch (e) { sub = null; }
+    }
+    if (sub) sendSub(sub).catch(() => {});   // keeps the server record fresh
+    notifyOn = !!sub; renderNotify();
+  }
+  function openEpisodeFromLink(id) {
+    const ep = sorted.find((e) => e.id === id);
+    if (!ep) return false;
+    loadEpisode(ep, false);
+    const it = items[ep.id];
+    if (it && it.li.scrollIntoView) it.li.scrollIntoView({ block: 'center' });
+    return true;
+  }
+
   /* ---------- boot ---------- */
   function renderAll() {
     applyTheme();
@@ -494,6 +636,7 @@
     renderList();
     updatePlayerUi();
     renderHint();
+    renderNotify();
     syncPlayerSpace();
   }
   function fetchJson(path) {
@@ -506,6 +649,9 @@
       store.set('pc:mode', userMode);
       applyTheme();
     });
+    wireStats();
+    nui.btn.addEventListener('click', toggleNotify);
+    if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.type === 'open-episode' && e.data.id) openEpisodeFromLink(e.data.id); });
     $('#hint-close').addEventListener('click', () => { store.set('pc:hint-dismissed', '1'); $('#hint').hidden = true; });
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (site) applyTheme(); });
 
@@ -528,9 +674,12 @@
       episodes = Array.isArray(res[1]) ? res[1] : (res[1] && res[1].episodes) || [];
       setupMediaSession();
       renderAll();
+      const want = new URLSearchParams(location.search).get('ep');   // set when a notification is tapped
       const last = store.get('pc:last');
       const ep = sorted.find((e) => e.id === last);
-      if (ep) loadEpisode(ep, false);   // restore last episode and position, paused
+      if (want && openEpisodeFromLink(want)) { try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* ignore */ } }
+      else if (ep) loadEpisode(ep, false);   // restore last episode and position, paused
+      initNotify();
     }).catch(() => {
       ui.status.textContent = 'Could not load the podcast data. Please refresh to try again.';
     });

@@ -1,0 +1,1 @@
+{ "name": "podcast-backend", "private": true, "type": "module", "scripts": { "deploy": "wrangler deploy" } }
