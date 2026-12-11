@@ -37,8 +37,5 @@
     "iconBackground": "#f13f3d",
     "showHint": true,
     "hintText": "Tap Share, then Add to Home Screen, to open the show like an app. Episodes keep playing when your phone is locked."
-  },
-  "analytics": {
-    "goatcounter": "timmy123456543"
   }
 }

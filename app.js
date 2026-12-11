@@ -420,7 +420,6 @@
     window.addEventListener('blur', () => { if (commitPending) commitScrub(); });
 
     audio.addEventListener('play', () => { ui.status.textContent = ''; updatePlayerUi(); updatePositionState(); });
-    audio.addEventListener('playing', trackPlay);
     audio.addEventListener('pause', () => { saveProgress(); updatePlayerUi(); updatePositionState(); });
     audio.addEventListener('timeupdate', onTime);
     audio.addEventListener('seeked', () => {
@@ -449,7 +448,6 @@
       if (isFinite(audio.duration)) { ui.seek.max = audio.duration; setSeekUi(audio.currentTime, audio.duration); updatePositionState(); }
     });
     audio.addEventListener('ended', () => {
-      trackFinish();
       if (current) {
         store.set('pc:pos:' + current.id, 0);
         if (items[current.id]) setProgress(items[current.id], 0, 1);
@@ -487,109 +485,6 @@
     const span = el('span'); span.innerHTML = svg; t.appendChild(span);
   }
 
-  /* ---------- listening stats (GoatCounter) ----------
-     Optional. Set "analytics.goatcounter" in site.json to your GoatCounter site code (the part before
-     .goatcounter.com). Counts visits, plus one "play" and one "finished" event per episode. Nothing is
-     loaded in the manager preview, or for anyone whose browser sends Do Not Track / Global Privacy Control. */
-  const DNT = navigator.doNotTrack === '1' || window.doNotTrack === '1' || navigator.globalPrivacyControl === true;
-  function gcCode() {
-    const a = site && site.analytics, c = a && typeof a.goatcounter === 'string' ? a.goatcounter.trim() : '';
-    return /^[a-z0-9-]+$/i.test(c) ? c.toLowerCase() : '';
-  }
-  function loadStats() {
-    const code = gcCode();
-    if (PREVIEW || DNT || !code || document.querySelector('script[data-goatcounter]')) return;
-    const endpoint = 'https://' + code + '.goatcounter.com/count';
-    window.goatcounter = Object.assign(window.goatcounter || {}, { endpoint: endpoint });
-    const tag = document.createElement('script');
-    tag.async = true; tag.src = 'https://gc.zgo.at/count.js'; tag.setAttribute('data-goatcounter', endpoint);
-    document.head.appendChild(tag);
-  }
-  function gcEvent(path, title) {
-    try { if (window.goatcounter && typeof window.goatcounter.count === 'function') window.goatcounter.count({ path: path, title: title, event: true }); } catch (e) { /* never break playback */ }
-  }
-  const played = new Set();
-  function trackPlay() {
-    if (!current || played.has(current.id)) return;
-    played.add(current.id);
-    gcEvent('play-' + current.id, 'Play: ' + (current.title || current.id));
-  }
-  function trackFinish() {
-    if (!current) return;
-    gcEvent('finished-' + current.id, 'Finished: ' + (current.title || current.id));
-    played.delete(current.id);   // a replay counts as a new play
-  }
-
-  /* ---------- new episode alert ----------
-     No server involved: when someone opens the site and there is an episode they have not seen yet,
-     a banner at the top offers it. The bell in the header turns this on and off for that listener. */
-  const alerts = { btn: $('#notify-toggle'), note: $('#notify-note'), banner: $('#new-ep') };
-  let noteTimer = 0;
-  const alertsOn = () => store.get('pc:alerts') !== '0';
-  const alertsAvailable = () => !!site && sec('newEpisodeAlerts');
-  function showNote(msg) {
-    clearTimeout(noteTimer);
-    alerts.note.textContent = msg; alerts.note.hidden = !msg;
-    if (msg) noteTimer = setTimeout(() => { alerts.note.hidden = true; }, 9000);
-  }
-  function renderAlertButton() {
-    const on = alertsOn(), b = alerts.btn;
-    b.hidden = !alertsAvailable();
-    b.setAttribute('aria-pressed', String(on));
-    const label = on ? 'New episode alerts are on. Tap to turn them off.' : 'Turn on new episode alerts';
-    b.setAttribute('aria-label', label); b.title = label;
-  }
-  function knownIds() {
-    try { const a = JSON.parse(store.get('pc:known') || 'null'); return Array.isArray(a) ? a : null; } catch (e) { return null; }
-  }
-  function markKnown() { store.set('pc:known', JSON.stringify(episodes.map((e) => e.id))); }
-  function hideBanner() { alerts.banner.hidden = true; alerts.banner.textContent = ''; }
-  function newestOf(list) {
-    return list.slice().sort((a, b) => {
-      const da = String(a.date || ''), db = String(b.date || '');
-      if (da !== db) return da < db ? 1 : -1;
-      return (Number(b.number) || 0) - (Number(a.number) || 0);
-    })[0];
-  }
-  function showBanner(fresh) {
-    const ep = newestOf(fresh), b = alerts.banner;
-    b.textContent = '';
-    const text = el('div', 'new-ep-text');
-    text.appendChild(el('strong', '', fresh.length > 1 ? fresh.length + ' new episodes' : 'New episode'));
-    text.appendChild(el('span', '', ep.title || 'Untitled'));
-    const actions = el('div', 'new-ep-actions');
-    const listen = el('button', 'btn', 'Listen'); listen.type = 'button';
-    const dismiss = el('button', 'btn link', 'Dismiss'); dismiss.type = 'button';
-    listen.addEventListener('click', () => {
-      markKnown(); hideBanner();
-      loadEpisode(ep, true);
-      const it = items[ep.id];
-      if (it && it.li.scrollIntoView) it.li.scrollIntoView({ block: 'center' });
-    });
-    dismiss.addEventListener('click', () => { markKnown(); hideBanner(); });
-    actions.appendChild(listen); actions.appendChild(dismiss);
-    b.appendChild(text); b.appendChild(actions);
-    b.hidden = false;
-  }
-  function checkNewEpisode() {
-    if (PREVIEW || !site) return;
-    const known = knownIds();
-    if (!known) { markKnown(); return; }                         // first visit: the back catalogue is not "new"
-    const fresh = episodes.filter((e) => known.indexOf(e.id) < 0);
-    if (!fresh.length) return;
-    if (!alertsOn() || !alertsAvailable()) { markKnown(); return; }   // alerts off: stay up to date silently
-    showBanner(fresh);
-  }
-  function toggleAlerts() {
-    const on = !alertsOn();
-    store.set('pc:alerts', on ? '1' : '0');
-    if (!on) { hideBanner(); markKnown(); }
-    renderAlertButton();
-    showNote(on
-      ? 'New episode alerts are on. When there is a new episode you will see it at the top as soon as you open the site. Tap the bell again to turn them off.'
-      : 'New episode alerts are off. Tap the bell to turn them back on.');
-  }
-
   /* ---------- boot ---------- */
   function renderAll() {
     applyTheme();
@@ -599,7 +494,6 @@
     renderList();
     updatePlayerUi();
     renderHint();
-    renderAlertButton();
     syncPlayerSpace();
   }
   function fetchJson(path) {
@@ -612,7 +506,6 @@
       store.set('pc:mode', userMode);
       applyTheme();
     });
-    alerts.btn.addEventListener('click', toggleAlerts);
     $('#hint-close').addEventListener('click', () => { store.set('pc:hint-dismissed', '1'); $('#hint').hidden = true; });
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (site) applyTheme(); });
 
@@ -638,8 +531,6 @@
       const last = store.get('pc:last');
       const ep = sorted.find((e) => e.id === last);
       if (ep) loadEpisode(ep, false);   // restore last episode and position, paused
-      loadStats();
-      checkNewEpisode();
     }).catch(() => {
       ui.status.textContent = 'Could not load the podcast data. Please refresh to try again.';
     });
