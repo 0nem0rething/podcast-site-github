@@ -1,5 +1,15 @@
 [
   {
+    "id": "ep4-you-ve-probably-been-hacked",
+    "number": 4,
+    "title": "You've probably been hacked.",
+    "date": "2026-12-16",
+    "description": "This episode, Munro and Thomas talk about the recent cybersecurity breaches in Australia, and how to protect yourself from scams. This episode includes cybersecurity news.",
+    "duration": 2665,
+    "coverPath": "covers/you-ve-probably-been-hacked-4.jpg",
+    "audioUrl": "audio/004-you-ve-probably-been-hacked.mp3"
+  },
+  {
     "id": "ep3-would-you-be-scared-if-your-entire-life",
     "number": 3,
     "title": "Would you be scared if your entire life was available for anyone to view?",
