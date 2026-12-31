@@ -1,5 +1,15 @@
 [
   {
+    "id": "ep5-we-can-guess-your-phone-password",
+    "number": 5,
+    "title": "We can guess your phone password.",
+    "date": "2026-12-31",
+    "description": "In this episode, Thomas and Munro look at the scary facts and statistics of the new AI model OpenAI released recently. GPT-Astra 6.3 can now guess your phone password, copy your handwriting and do plenty more scary things.",
+    "duration": 1893,
+    "coverPath": "covers/we-can-guess-your-phone-password-5.jpg",
+    "audioUrl": "audio/005-we-can-guess-your-phone-password.mp3"
+  },
+  {
     "id": "ep4-you-ve-probably-been-hacked",
     "number": 4,
     "title": "You've probably been hacked.",
