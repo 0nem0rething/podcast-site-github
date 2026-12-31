@@ -1,5 +1,5 @@
 /* Service worker: caches the app shell only. Audio is NEVER intercepted or cached. */
-const VERSION = 'vmyb9kjb4';
+const VERSION = 'vmybbr9yk';
 const CACHE = 'podcast-shell-' + VERSION;
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'site.json', 'episodes.json', 'manifest.webmanifest',

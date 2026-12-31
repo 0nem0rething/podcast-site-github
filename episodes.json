@@ -1,5 +1,15 @@
 [
   {
+    "id": "ep6-2027-tech-predictions",
+    "number": 6,
+    "title": "2027 Tech Predictions",
+    "date": "2026-12-31",
+    "description": "Thomas and Munro share their 2027 tech predictions.",
+    "duration": 202,
+    "coverPath": "covers/2027-tech-predictions-6.jpg",
+    "audioUrl": "audio/006-2027-tech-predictions.mp3"
+  },
+  {
     "id": "ep5-we-can-guess-your-phone-password",
     "number": 5,
     "title": "We can guess your phone password.",
